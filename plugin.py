@@ -80,7 +80,7 @@ class MessageReactAction(BaseAction):
         """使用LLM选择合适的表情"""
         # 获取可用模型配置
         models = llm_api.get_available_models()
-        model_config = models.get("tool_use")
+        model_config = models.get("utils")
         if not model_config:
             logger.error("未找到可用的tool_use模型配置")
             return None, None
