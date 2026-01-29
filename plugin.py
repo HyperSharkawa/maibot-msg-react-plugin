@@ -16,12 +16,7 @@ from src.plugin_system import (
 )
 
 logger = get_logger("msg_react_plugin")
-available_emojis = {
-    '大哭': 5, '委屈': 9, '骷髅头': 37, '木槌敲头': 38, '猪头': 46, '抱抱': 49, '便便': 59, '玫瑰': 63, '爱心': 66,
-    '点赞': 76, 'OK': 124, '礼花': 144, '爆筋': 146, '棒棒糖': 147, '药丸': 168, '卖萌': 175, '鬼魂': 187, '托腮': 212,
-    '辣眼睛': 265, '狗头': 277, '摸鱼': 285, '喵喵': 307, '打call': 311, '菜狗': 317, '大怨种': 344, '贴贴': 350,
-    '头秃': 390, '狂按按钮': 424
-}
+available_emojis = {}
 
 
 class MessageReactAction(BaseAction):
@@ -43,7 +38,8 @@ class MessageReactAction(BaseAction):
     associated_types = ["text", "emoji"]
     action_parameters = {}
 
-    emojis_string = json.dumps(list(available_emojis.keys()), ensure_ascii=False)
+    emojis_string = ""
+
     async def execute(self) -> Tuple[bool, str]:
         """执行贴表情动作"""
         if not self.is_group:
@@ -84,7 +80,7 @@ class MessageReactAction(BaseAction):
         """使用LLM选择合适的表情"""
         # 获取可用模型配置
         models = llm_api.get_available_models()
-        model_config = models.get("tool_use")  # 使用字典访问方式
+        model_config = models.get("tool_use")
         if not model_config:
             logger.error("未找到可用的tool_use模型配置")
             return None, None
@@ -98,6 +94,8 @@ class MessageReactAction(BaseAction):
         )
 
         # 构建prompt
+        select_emoji_prompt = self.get_config("msg_react_plugin.select_emoji_prompt", "")
+        select_emoji_prompt = f"{select_emoji_prompt.strip()}\n" if select_emoji_prompt else ""
         bot_name = global_config.bot.nickname
         bot_nickname = f",也有人叫你{','.join(global_config.bot.alias_names)}" if global_config.bot.alias_names else ""
         name_block = f"你的名字是{bot_name}{bot_nickname}。"
@@ -109,6 +107,7 @@ class MessageReactAction(BaseAction):
             f"你的想法是:{self.action_reasoning}\n"
             f"你决定对消息 “{self.action_message.processed_plain_text}” 贴一个表情。\n"
             f"请你从以下可用的表情中选择一个最合适的表情: {self.emojis_string}\n"
+            f"{select_emoji_prompt}"
             "只需要返回表情的名称，不要进行任何解释或添加其他多余的文字。"
         )
         logger.debug(f"选择表情的LLM Prompt: {prompt}")
@@ -151,6 +150,21 @@ class MessageReactPlugin(BasePlugin):
                                           input_type="textarea",
                                           default="\n".join(MessageReactAction.action_require),
                                           description="贴表情动作决策prompt"),
+            "select_emoji_prompt": ConfigField(type=str,
+                                        input_type="textarea",
+                                        default="对逆天的消息可以选择“狂按按钮”表情",
+                                        description="选择表情的prompt"),
+            "available_emojis": ConfigField(type=list,
+                                            item_type="object",
+                                            item_fields={
+                                                "name": {"type": "string", "label": "表情名称",
+                                                            "placeholder": "表情名称，如: 大哭"},
+                                                "id": {"type": "number",
+                                                                "label": "表情ID",
+                                                                "placeholder": "表情对应的ID，如: 5"}
+                                            },
+                                            default=[{'name': '大哭', 'id': 5}, {'name': '委屈', 'id': 9}, {'name': '骷髅头', 'id': 37}, {'name': '木槌敲头', 'id': 38}, {'name': '猪头', 'id': 46}, {'name': '抱抱', 'id': 49}, {'name': '便便', 'id': 59}, {'name': '玫瑰', 'id': 63}, {'name': '爱心', 'id': 66}, {'name': '点赞', 'id': 76}, {'name': 'OK', 'id': 124}, {'name': '礼花', 'id': 144}, {'name': '爆筋', 'id': 146}, {'name': '棒棒糖', 'id': 147}, {'name': '药丸', 'id': 168}, {'name': '卖萌', 'id': 175}, {'name': '鬼魂', 'id': 187}, {'name': '托腮', 'id': 212}, {'name': '辣眼睛', 'id': 265}, {'name': '狗头', 'id': 277}, {'name': '摸鱼', 'id': 285}, {'name': '喵喵', 'id': 307}, {'name': '打call', 'id': 311}, {'name': '菜狗', 'id': 317}, {'name': '大怨种', 'id': 344}, {'name': '贴贴', 'id': 350}, {'name': '头秃', 'id': 390}, {'name': '狂按按钮', 'id': 424}],
+                                            description="表情列表及其对应ID"),
         }
     }
 
@@ -158,4 +172,9 @@ class MessageReactPlugin(BasePlugin):
         raw_action_require: Optional[str]
         if raw_action_require := self.config.get("msg_react_plugin", {}).get("action_require"):
             MessageReactAction.action_require = raw_action_require.split("\n")
+        if available_emojis_settings := self.config.get("msg_react_plugin", {}).get("available_emojis"):
+            global available_emojis
+            for emoji in available_emojis_settings:
+                available_emojis[emoji['name']] = emoji['id']
+            MessageReactAction.emojis_string = json.dumps(list(available_emojis.keys()), ensure_ascii=False)
         return [(MessageReactAction.get_action_info(), MessageReactAction)]
